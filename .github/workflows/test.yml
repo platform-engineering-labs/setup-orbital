@@ -1,0 +1,109 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # the release workflow runs these before it tags anything
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The action, as a workflow uses it, on each platform there is an ops for.
+  treefile:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: The script is one a shell takes
+        run: sh -n setup.sh
+      - id: orbital
+        uses: ./
+        with:
+          treefile: |
+            repositories {
+              new {
+                address = "https://hub.platform.engineering/ops/platform.engineering/pel"
+                channels { "stable" }
+              }
+            }
+
+            packages {
+              "platform.engineering/orbital"
+            }
+      - name: The tree's programs are on PATH
+        run: |
+          set -euo pipefail
+          test "$(command -v ops)" = "${{ steps.orbital.outputs.bin }}/ops"
+          ops version
+          ops list
+          test "$OPS_TREE" = "${{ steps.orbital.outputs.tree }}"
+          test -n "${{ steps.orbital.outputs.ops-version }}"
+      - name: Nothing was registered for the runner's user
+        run: test ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/orbital/trees.db"
+
+  # The shorthand, a path of the workflow's choosing, and a pinned version.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: orbital
+        uses: ./
+        with:
+          path: ${{ runner.temp }}/tools
+          version: 0.5.1
+          packages: |
+            # the package manager itself
+            platform.engineering/orbital
+      - run: |
+          set -euo pipefail
+          test "${{ steps.orbital.outputs.tree }}" = "$RUNNER_TEMP/tools"
+          test "${{ steps.orbital.outputs.ops-version }}" = "0.5.1"
+          ops version
+
+  # A Treefile from the workspace, with no packages: a tree with no ops in it.
+  treefile-path:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cat > Treefile <<'EOF'
+          amends "orbital:/treefile.pkl"
+
+          repositories {
+            new {
+              address = "https://hub.platform.engineering/ops/platform.engineering/pel"
+              channels { "stable" }
+            }
+          }
+
+          packages {
+          }
+          EOF
+      - id: orbital
+        uses: ./
+        with:
+          treefile-path: Treefile
+      - run: |
+          set -euo pipefail
+          test -d "${{ steps.orbital.outputs.tree }}/.ops"
+          ! command -v ops
+
+  # More than one way of saying what the tree holds is refused.
+  refuses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: orbital
+        uses: ./
+        continue-on-error: true
+        with:
+          treefile: "packages {}"
+          packages: platform.engineering/orbital
+      - run: test "${{ steps.orbital.outcome }}" = "failure"

@@ -1,0 +1,132 @@
+name: Setup Orbital
+description: Create an Orbital tree from a Treefile and add its programs to PATH
+author: Platform Engineering Labs
+
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  treefile:
+    description: >-
+      The Treefile, inline: the tree's repositories and exactly the packages it
+      holds. The `amends "orbital:/treefile.pkl"` line is added if it is missing.
+    required: false
+  treefile-path:
+    description: Path to a Treefile in the workspace.
+    required: false
+  packages:
+    description: >-
+      Shorthand for a Treefile: packages to install, one per line, as
+      publisher/name or publisher/name@version, from `repository`.
+    required: false
+  repository:
+    description: The repository `packages` are installed from.
+    required: false
+    default: https://hub.platform.engineering/ops/platform.engineering/pel
+  channel:
+    description: The channel of `repository` that `packages` are installed from.
+    required: false
+    default: stable
+  path:
+    description: Directory to create the tree in. Defaults to a directory under the runner's temp directory.
+    required: false
+  version:
+    description: Version of ops used to create the tree. Defaults to the newest published.
+    required: false
+
+outputs:
+  tree:
+    description: The path of the tree.
+    value: ${{ steps.setup.outputs.tree }}
+  bin:
+    description: The tree's bin directory, which is added to PATH.
+    value: ${{ steps.setup.outputs.bin }}
+  ops-version:
+    description: The version of ops that created the tree.
+    value: ${{ steps.setup.outputs.ops-version }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      # inputs reach the script as environment variables, never as script text
+      env:
+        IN_TREEFILE: ${{ inputs.treefile }}
+        IN_TREEFILE_PATH: ${{ inputs.treefile-path }}
+        IN_PACKAGES: ${{ inputs.packages }}
+        IN_REPOSITORY: ${{ inputs.repository }}
+        IN_CHANNEL: ${{ inputs.channel }}
+        IN_PATH: ${{ inputs.path }}
+        IN_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        given=0
+        [ -z "$IN_TREEFILE" ] || given=$((given + 1))
+        [ -z "$IN_TREEFILE_PATH" ] || given=$((given + 1))
+        [ -z "$IN_PACKAGES" ] || given=$((given + 1))
+        if [ "$given" -gt 1 ]; then
+          echo "::error::give only one of treefile, treefile-path and packages"
+          exit 1
+        fi
+
+        tree="${IN_PATH:-$RUNNER_TEMP/orbital-tree}"
+        work="$(mktemp -d "$RUNNER_TEMP/setup-orbital.XXXXXX")"
+        treefile="$work/Treefile"
+        header='amends "orbital:/treefile.pkl"'
+
+        if [ -n "$IN_TREEFILE" ]; then
+          # the amends line is added unless the Treefile has its own
+          if printf '%s\n' "$IN_TREEFILE" | grep -Eq '^[[:space:]]*amends[[:space:]]'; then
+            printf '%s\n' "$IN_TREEFILE" > "$treefile"
+          else
+            printf '%s\n\n%s\n' "$header" "$IN_TREEFILE" > "$treefile"
+          fi
+        elif [ -n "$IN_TREEFILE_PATH" ]; then
+          if [ ! -f "$IN_TREEFILE_PATH" ]; then
+            echo "::error::treefile-path: $IN_TREEFILE_PATH is not a file"
+            exit 1
+          fi
+          cp "$IN_TREEFILE_PATH" "$treefile"
+        elif [ -n "$IN_PACKAGES" ]; then
+          {
+            printf '%s\n\n' "$header"
+            printf 'repositories {\n  new {\n    address = "%s"\n    channels { "%s" }\n  }\n}\n\n' "$IN_REPOSITORY" "$IN_CHANNEL"
+            printf 'packages {\n'
+            printf '%s\n' "$IN_PACKAGES" | while IFS= read -r line; do
+              # one package to a line: blank lines and # comments are skipped
+              package="$(printf '%s' "$line" | sed -e 's/#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+              [ -n "$package" ] || continue
+              case "$package" in
+                */*) ;;
+                *) echo "::error::packages: $package must include its publisher, as publisher/name" >&2; exit 1 ;;
+              esac
+              case "$package" in
+                *[\"\\[:space:]]*) echo "::error::packages: $package is not a package name" >&2; exit 1 ;;
+              esac
+              printf '  "%s"\n' "$package"
+            done
+            printf '}\n'
+          } > "$treefile"
+        else
+          treefile=""
+        fi
+
+        set -- --yes --no-register --path "$tree"
+        [ -z "$treefile" ] || set -- "$@" --treefile "$treefile"
+        [ -z "$IN_VERSION" ] || set -- "$@" --version "$IN_VERSION"
+
+        # the script says what it does on standard error: it is shown, and kept
+        sh "$GITHUB_ACTION_PATH/setup.sh" "$@" 2> >(tee "$work/log" >&2)
+
+        version="$(sed -n 's/^Verified ops \([0-9][0-9.]*\).*/\1/p' "$work/log" | head -n 1)"
+        echo "$tree/bin" >> "$GITHUB_PATH"
+        echo "OPS_TREE=$tree" >> "$GITHUB_ENV"
+        {
+          echo "tree=$tree"
+          echo "bin=$tree/bin"
+          echo "ops-version=$version"
+        } >> "$GITHUB_OUTPUT"
+        rm -rf "$work"

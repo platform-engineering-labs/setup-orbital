@@ -1,0 +1,73 @@
+name: Sync setup.sh
+
+# setup.sh is orbital's: it is kept in platform-engineering-labs/orbitalv3 and
+# is a file of each of its releases. This looks at the newest release, and
+# where its script is not the one here, opens a pull request with it.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push the branch
+      pull-requests: write # to open the pull request
+      actions: write # to start the tests on the branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: platform-engineering-labs/orbitalv3
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the script of the newest release
+        id: fetch
+        run: |
+          set -euo pipefail
+          tag="$(gh release view --repo "$SOURCE" --json tagName --jq .tagName)"
+          gh release download "$tag" --repo "$SOURCE" --pattern setup.sh --dir "$RUNNER_TEMP/new"
+          sh -n "$RUNNER_TEMP/new/setup.sh"
+          # the action runs it with these, so a script without them is not taken
+          for option in --no-register --treefile --version; do
+            if ! grep -q -- "$option" "$RUNNER_TEMP/new/setup.sh"; then
+              echo "::notice::the setup.sh of $tag has no $option, which the action needs: it is not taken"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if cmp -s "$RUNNER_TEMP/new/setup.sh" setup.sh; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "setup.sh is the one of $tag already"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open a pull request
+        if: steps.fetch.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.fetch.outputs.tag }}
+        run: |
+          set -euo pipefail
+          branch="sync/setup-sh-$TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "a pull request for $TAG is open already, or its branch is still there"
+            exit 0
+          fi
+          cp "$RUNNER_TEMP/new/setup.sh" setup.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "setup.sh of orbital $TAG"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "setup.sh of orbital $TAG" \
+            --body "The \`setup.sh\` of [orbital $TAG](https://github.com/$SOURCE/releases/tag/$TAG), which is not the one here. The tests were started on this branch by hand: a pull request that a workflow opens does not start them itself."
+          # what a workflow pushes starts no workflow, but one may be started
+          gh workflow run test.yml --ref "$branch"
