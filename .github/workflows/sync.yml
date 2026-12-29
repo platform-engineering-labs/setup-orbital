@@ -56,16 +56,24 @@ jobs:
         run: |
           set -euo pipefail
           branch="sync/setup-sh-$TAG"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "a pull request for $TAG is open already, or its branch is still there"
+          # a pull request of any state: one that was closed was refused, and
+          # is not opened again
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number')" ]; then
+            echo "there is a pull request for $TAG already"
             exit 0
           fi
-          cp "$RUNNER_TEMP/new/setup.sh" setup.sh
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git commit -am "setup.sh of orbital $TAG"
-          git push origin "$branch"
+          # A branch with no pull request is what a run leaves that pushed it
+          # and could not open one: the pull request is opened from it.
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "the branch for $TAG is there, with no pull request: one is opened from it"
+          else
+            cp "$RUNNER_TEMP/new/setup.sh" setup.sh
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git commit -am "setup.sh of orbital $TAG"
+            git push origin "$branch"
+          fi
           gh pr create --base main --head "$branch" \
             --title "setup.sh of orbital $TAG" \
             --body "The \`setup.sh\` of [orbital $TAG](https://github.com/$SOURCE/releases/tag/$TAG), which is not the one here. The tests were started on this branch by hand: a pull request that a workflow opens does not start them itself."
