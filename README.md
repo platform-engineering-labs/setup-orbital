@@ -117,10 +117,15 @@ Intel, and the action fails there.
 ## Versions
 
 `@v0` follows the newest 0.x release. While the version is 0.x, a minor release may change the
-inputs. Pin a full version, such as `@v0.1.0`, or a commit, for a workflow that must not change.
+inputs. Pin a full version, such as `@v0.1.1`, or a commit, for a workflow that must not change.
 
 ## Pinning
 
 Pin the action to a tag or a commit. The script it runs, `setup.sh`, is part of this repository,
 so it is pinned with the action. Pin `version` as well to fix the `ops` that creates the tree,
 and give packages an `@version` in the Treefile to fix what is installed.
+
+Only the newest five versions of `ops` stay published: an older one is withdrawn when a newer one
+is released. A `version` that has been withdrawn fails with "has not published ops", so a pinned
+`version` has to be moved forward from time to time. A package's `@version` is not withdrawn this
+way.
