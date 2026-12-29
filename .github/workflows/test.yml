@@ -53,18 +53,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # A version that is published and is not the newest. None is named
+      # here: a release of orbital withdraws the versions before its newest
+      # few, so one that was named would one day be gone.
+      - id: older
+        run: |
+          set -euo pipefail
+          version="$(curl -fsS -H 'accept: application/dns-json' \
+            'https://cloudflare-dns.com/dns-query?name=ops._sig._opki.platform.engineering&type=TXT' |
+            jq -r '.Answer[].data' | tr -d '" ' |
+            grep -oE 'ver=[0-9]+\.[0-9]+\.[0-9]+' | cut -d= -f2 | sort -uV | tail -n 2 | head -n 1)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - id: orbital
         uses: ./
         with:
           path: ${{ runner.temp }}/tools
-          version: 0.5.1
+          version: ${{ steps.older.outputs.version }}
           packages: |
             # the package manager itself
             platform.engineering/orbital
       - run: |
           set -euo pipefail
           test "${{ steps.orbital.outputs.tree }}" = "$RUNNER_TEMP/tools"
-          test "${{ steps.orbital.outputs.ops-version }}" = "0.5.1"
+          test "${{ steps.orbital.outputs.ops-version }}" = "${{ steps.older.outputs.version }}"
           ops version
 
   # A Treefile from the workspace, with no packages: a tree with no ops in it.

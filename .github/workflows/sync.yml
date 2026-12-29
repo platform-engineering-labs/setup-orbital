@@ -1,8 +1,10 @@
 name: Sync setup.sh
 
 # setup.sh is orbital's: it is kept in platform-engineering-labs/orbitalv3 and
-# is a file of each of its releases. This looks at the newest release, and
-# where its script is not the one here, opens a pull request with it.
+# is a file of each of its releases. The one here is a copy, which is what an
+# action that is pinned runs. This looks at the newest release, and where its
+# script is not the one here, opens an issue that says so. Nothing is changed
+# by it: the script is replaced by hand, tried, and released.
 on:
   schedule:
     - cron: "23 7 * * *"
@@ -19,63 +21,62 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # to push the branch
-      pull-requests: write # to open the pull request
-      actions: write # to start the tests on the branch
+      contents: read
+      issues: write # to open the issue
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE: platform-engineering-labs/orbitalv3
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the script of the newest release
-        id: fetch
+      - name: Compare with the script of the newest release
+        id: compare
         run: |
           set -euo pipefail
           tag="$(gh release view --repo "$SOURCE" --json tagName --jq .tagName)"
           gh release download "$tag" --repo "$SOURCE" --pattern setup.sh --dir "$RUNNER_TEMP/new"
           sh -n "$RUNNER_TEMP/new/setup.sh"
-          # the action runs it with these, so a script without them is not taken
-          for option in --no-register --treefile --version; do
-            if ! grep -q -- "$option" "$RUNNER_TEMP/new/setup.sh"; then
-              echo "::notice::the setup.sh of $tag has no $option, which the action needs: it is not taken"
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if cmp -s "$RUNNER_TEMP/new/setup.sh" setup.sh; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "differs=false" >> "$GITHUB_OUTPUT"
             echo "setup.sh is the one of $tag already"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Open a pull request
-        if: steps.fetch.outputs.changed == 'true'
-        env:
-          TAG: ${{ steps.fetch.outputs.tag }}
-        run: |
-          set -euo pipefail
-          branch="sync/setup-sh-$TAG"
-          # a pull request of any state: one that was closed was refused, and
-          # is not opened again
-          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number')" ]; then
-            echo "there is a pull request for $TAG already"
             exit 0
           fi
-          # A branch with no pull request is what a run leaves that pushed it
-          # and could not open one: the pull request is opened from it.
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "the branch for $TAG is there, with no pull request: one is opened from it"
-          else
-            cp "$RUNNER_TEMP/new/setup.sh" setup.sh
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git switch -c "$branch"
-            git commit -am "setup.sh of orbital $TAG"
-            git push origin "$branch"
+          echo "differs=true" >> "$GITHUB_OUTPUT"
+          # the action runs it with these: one without them cannot be taken
+          missing=""
+          for option in --no-register --treefile --version; do
+            grep -q -- "$option" "$RUNNER_TEMP/new/setup.sh" || missing="$missing $option"
+          done
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+      - name: Open an issue
+        if: steps.compare.outputs.differs == 'true'
+        env:
+          TAG: ${{ steps.compare.outputs.tag }}
+          MISSING: ${{ steps.compare.outputs.missing }}
+        run: |
+          set -euo pipefail
+          title="setup.sh of orbital $TAG is not the one here"
+          # once for a release, whether or not it was acted on: one that was
+          # closed is not opened again
+          if [ -n "$(gh issue list --state all --search "in:title \"$title\"" --json number --jq '.[0].number')" ]; then
+            echo "there is an issue for $TAG already"
+            exit 0
           fi
-          gh pr create --base main --head "$branch" \
-            --title "setup.sh of orbital $TAG" \
-            --body "The \`setup.sh\` of [orbital $TAG](https://github.com/$SOURCE/releases/tag/$TAG), which is not the one here. The tests were started on this branch by hand: a pull request that a workflow opens does not start them itself."
-          # what a workflow pushes starts no workflow, but one may be started
-          gh workflow run test.yml --ref "$branch"
+          {
+            echo "The \`setup.sh\` of [orbital $TAG](https://github.com/$SOURCE/releases/tag/$TAG) is not the copy this action runs."
+            echo
+            if [ -n "$MISSING" ]; then
+              echo "**It cannot be taken as it is:** it has no \`${MISSING# }\`, which the action runs it with."
+              echo
+            fi
+            echo "To take it:"
+            echo
+            echo '```sh'
+            echo "gh release download $TAG --repo $SOURCE --pattern setup.sh --clobber"
+            echo '```'
+            echo
+            echo "Then push it on a branch, let the tests run, merge, and release the action."
+            echo
+            echo "The action downloads the newest \`ops\` whatever script it has, so this matters only where the script itself changed in a way a workflow would see."
+          } > "$RUNNER_TEMP/body.md"
+          gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
