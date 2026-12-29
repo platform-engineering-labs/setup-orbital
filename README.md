@@ -117,7 +117,7 @@ Intel, and the action fails there.
 ## Versions
 
 `@v0` follows the newest 0.x release. While the version is 0.x, a minor release may change the
-inputs. Pin a full version, such as `@v0.1.1`, or a commit, for a workflow that must not change.
+inputs. Pin a full version, such as `@v0.1.2`, or a commit, for a workflow that must not change.
 
 ## Pinning
 
