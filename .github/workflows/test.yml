@@ -107,6 +107,58 @@ jobs:
           test -d "${{ steps.orbital.outputs.tree }}/.ops"
           ! command -v ops
 
+  # A Treefile that takes properties is given them, each as name=value.
+  properties:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: orbital
+        uses: ./
+        with:
+          treefile: |
+            extends "orbital:/treefile.pkl"
+
+            properties: Given
+
+            class Given {
+              /// Whether pkl is installed too.
+              pkl: Boolean = false
+              history: UInt16 = 5
+              note: String = ""
+            }
+
+            history = properties.history
+
+            repositories {
+              new {
+                address = "https://hub.platform.engineering/ops/platform.engineering/pel"
+                channels { "stable" }
+              }
+            }
+
+            packages {
+              "platform.engineering/orbital"
+              when (properties.pkl) { "platform.engineering/pkl" }
+            }
+          properties: |
+            pkl=true
+            history=8
+
+            note=a value with = and spaces in it
+      - run: |
+          set -euo pipefail
+          pkl --version
+          test "$(ops cfg show tree.history)" = 8
+          test "$(ops cfg show properties.note)" = "a value with = and spaces in it"
+      # properties with no Treefile of one's own are refused
+      - id: none
+        uses: ./
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/none
+          properties: pkl=true
+      - run: test "${{ steps.none.outcome }}" = "failure"
+
   # More than one way of saying what the tree holds is refused.
   refuses:
     runs-on: ubuntu-latest

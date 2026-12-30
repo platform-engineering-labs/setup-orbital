@@ -10,7 +10,8 @@ inputs:
   treefile:
     description: >-
       The Treefile, inline: the tree's repositories and exactly the packages it
-      holds. The `amends "orbital:/treefile.pkl"` line is added if it is missing.
+      holds. The `amends "orbital:/treefile.pkl"` line is added if it has neither
+      that nor an `extends` line.
     required: false
   treefile-path:
     description: Path to a Treefile in the workspace.
@@ -33,6 +34,11 @@ inputs:
     required: false
   version:
     description: Version of ops used to create the tree. Defaults to the newest published.
+    required: false
+  properties:
+    description: >-
+      Values for the Treefile's properties, one to a line, as `name=value`. Each is given
+      to `ops apply` as the option `--name=value`. Needs `treefile` or `treefile-path`.
     required: false
 
 outputs:
@@ -60,6 +66,7 @@ runs:
         IN_CHANNEL: ${{ inputs.channel }}
         IN_PATH: ${{ inputs.path }}
         IN_VERSION: ${{ inputs.version }}
+        IN_PROPERTIES: ${{ inputs.properties }}
       run: |
         set -euo pipefail
 
@@ -78,8 +85,9 @@ runs:
         header='amends "orbital:/treefile.pkl"'
 
         if [ -n "$IN_TREEFILE" ]; then
-          # the amends line is added unless the Treefile has its own
-          if printf '%s\n' "$IN_TREEFILE" | grep -Eq '^[[:space:]]*amends[[:space:]]'; then
+          # the amends line is added unless the Treefile has its own, or
+          # extends the schema, as one that takes properties does
+          if printf '%s\n' "$IN_TREEFILE" | grep -Eq '^[[:space:]]*(amends|extends)[[:space:]]'; then
             printf '%s\n' "$IN_TREEFILE" > "$treefile"
           else
             printf '%s\n\n%s\n' "$header" "$IN_TREEFILE" > "$treefile"
@@ -118,6 +126,26 @@ runs:
         [ -z "$treefile" ] || set -- "$@" --treefile "$treefile"
         # the version is named in the request the script takes: orbital@VERSION
         [ -z "$IN_VERSION" ] || set -- "$@" "orbital@$IN_VERSION"
+
+        # The properties, each `name=value` on a line of its own, are the
+        # options `--name=value` of `ops apply`, which the script is given
+        # after a `--`. A value is all that follows the first `=`.
+        if [ -n "$IN_PROPERTIES" ]; then
+          if [ -z "$IN_TREEFILE$IN_TREEFILE_PATH" ]; then
+            echo "::error::properties are a Treefile's: give treefile or treefile-path with them"
+            exit 1
+          fi
+          set -- "$@" --
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [ -n "$line" ] || continue
+            case "$line" in
+              [A-Za-z]*=*) ;;
+              *) echo "::error::properties: $line is not name=value" >&2; exit 1 ;;
+            esac
+            set -- "$@" "--$line"
+          done <<< "$IN_PROPERTIES"
+        fi
 
         # the script says what it does on standard error: it is shown, and kept
         sh "$GITHUB_ACTION_PATH/setup.sh" "$@" 2> >(tee "$work/log" >&2)

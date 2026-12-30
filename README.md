@@ -39,13 +39,14 @@ Treefile lists `platform.engineering/orbital`.
 
 | Input | Description | Default |
 |---|---|---|
-| `treefile` | The Treefile, inline. The `amends "orbital:/treefile.pkl"` line is added if it is missing. | |
+| `treefile` | The Treefile, inline. The `amends "orbital:/treefile.pkl"` line is added if it has neither that nor an `extends` line. | |
 | `treefile-path` | Path to a Treefile in the workspace. | |
 | `packages` | Shorthand: packages to install, one per line. See below. | |
 | `repository` | The repository `packages` are installed from. | `https://hub.platform.engineering/ops/platform.engineering/pel` |
 | `channel` | The channel `packages` are installed from. | `stable` |
 | `path` | Directory to create the tree in. | `$RUNNER_TEMP/orbital-tree` |
 | `version` | Version of `ops` used to create the tree. | the newest published |
+| `properties` | Values for the Treefile's properties, one to a line, as `name=value`. Needs `treefile` or `treefile-path`. | |
 
 Give at most one of `treefile`, `treefile-path` and `packages`. With none of them the tree gets
 the default repository and `platform.engineering/orbital`.
@@ -117,7 +118,7 @@ Intel, and the action fails there.
 ## Versions
 
 `@v0` follows the newest 0.x release. While the version is 0.x, a minor release may change the
-inputs. Pin a full version, such as `@v0.1.4`, or a commit, for a workflow that must not change.
+inputs. Pin a full version, such as `@v0.1.5`, or a commit, for a workflow that must not change.
 
 ## Pinning
 
