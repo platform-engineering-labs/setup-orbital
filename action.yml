@@ -116,7 +116,8 @@ runs:
 
         set -- --yes --no-register --path "$tree"
         [ -z "$treefile" ] || set -- "$@" --treefile "$treefile"
-        [ -z "$IN_VERSION" ] || set -- "$@" --version "$IN_VERSION"
+        # the version is named in the request the script takes: orbital@VERSION
+        [ -z "$IN_VERSION" ] || set -- "$@" "orbital@$IN_VERSION"
 
         # the script says what it does on standard error: it is shown, and kept
         sh "$GITHUB_ACTION_PATH/setup.sh" "$@" 2> >(tee "$work/log" >&2)

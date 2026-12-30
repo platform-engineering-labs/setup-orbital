@@ -44,7 +44,7 @@ jobs:
           echo "differs=true" >> "$GITHUB_OUTPUT"
           # the action runs it with these: one without them cannot be taken
           missing=""
-          for option in --no-register --treefile --version; do
+          for option in --no-register --treefile OPS_REQUEST; do
             grep -q -- "$option" "$RUNNER_TEMP/new/setup.sh" || missing="$missing $option"
           done
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
