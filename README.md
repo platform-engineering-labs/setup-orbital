@@ -9,7 +9,7 @@ tree from a Treefile and adds the tree's programs to `PATH`.
     treefile: |
       repositories {
         new {
-          address = "https://hub.platform.engineering/ops/platform.engineering/pel"
+          name = "platform.engineering/pel"
           channels { "stable" }
         }
       }
@@ -42,7 +42,7 @@ Treefile lists `platform.engineering/orbital`.
 | `treefile` | The Treefile, inline. The `amends "orbital:/treefile.pkl"` line is added if it has neither that nor an `extends` line. | |
 | `treefile-path` | Path to a Treefile in the workspace. | |
 | `packages` | Shorthand: packages to install, one per line. See below. | |
-| `repository` | The repository `packages` are installed from. | `https://hub.platform.engineering/ops/platform.engineering/pel` |
+| `repository` | The repository `packages` are installed from: its short name, `publisher/name`, or its address. | `platform.engineering/pel` |
 | `channel` | The channel `packages` are installed from. | `stable` |
 | `path` | Directory to create the tree in. | `$RUNNER_TEMP/orbital-tree` |
 | `version` | Version of `ops` used to create the tree. | the newest published |
@@ -69,7 +69,7 @@ A Treefile says everything a tree is: where its packages come from, and which pa
     treefile: |
       repositories {
         new {
-          address = "https://hub.platform.engineering/ops/platform.engineering/pel"
+          name = "platform.engineering/pel"
           channels { "stable" }
         }
         new {
@@ -118,7 +118,13 @@ Intel, and the action fails there.
 ## Versions
 
 `@v0` follows the newest 0.x release. While the version is 0.x, a minor release may change the
-inputs. Pin a full version, such as `@v0.1.5`, or a commit, for a workflow that must not change.
+inputs. Pin a full version, such as `@v0.2.0`, or a commit, for a workflow that must not change.
+
+A repository is given by its short name or by its address. A short name is looked up in the
+publisher's DNS records each time the tree uses the repository, so a tree follows a repository
+that its publisher moves. An address, such as `https://…` or `s3://…`, is used as it is given,
+and is what to give for a repository whose publisher has no record of it. A short name needs
+`ops` 0.18.0 or later: with `version` set to an older one, give `repository` as an address.
 
 ## Pinning
 

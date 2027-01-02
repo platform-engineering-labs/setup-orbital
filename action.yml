@@ -22,9 +22,12 @@ inputs:
       publisher/name or publisher/name@version, from `repository`.
     required: false
   repository:
-    description: The repository `packages` are installed from.
+    description: >-
+      The repository `packages` are installed from: its short name,
+      publisher/name, which is looked up in the publisher's DNS records, or its
+      address.
     required: false
-    default: https://hub.platform.engineering/ops/platform.engineering/pel
+    default: platform.engineering/pel
   channel:
     description: The channel of `repository` that `packages` are installed from.
     required: false
@@ -101,7 +104,13 @@ runs:
         elif [ -n "$IN_PACKAGES" ]; then
           {
             printf '%s\n\n' "$header"
-            printf 'repositories {\n  new {\n    address = "%s"\n    channels { "%s" }\n  }\n}\n\n' "$IN_REPOSITORY" "$IN_CHANNEL"
+            # a repository is given by its address where it has :// in it,
+            # and by its short name otherwise
+            case "$IN_REPOSITORY" in
+              *://*) by=address ;;
+              *) by=name ;;
+            esac
+            printf 'repositories {\n  new {\n    %s = "%s"\n    channels { "%s" }\n  }\n}\n\n' "$by" "$IN_REPOSITORY" "$IN_CHANNEL"
             printf 'packages {\n'
             printf '%s\n' "$IN_PACKAGES" | while IFS= read -r line; do
               # one package to a line: blank lines and # comments are skipped
